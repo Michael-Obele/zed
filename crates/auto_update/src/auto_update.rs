@@ -200,7 +200,7 @@ pub struct ReleaseAsset {
 
 /// Picks the `zed-linux-{arch}.tar.gz` asset out of a GitHub release.
 fn release_asset_for_arch(
-    release: &http_client::github::GithubRelease,
+    release: &github_releases::GithubRelease,
     arch: &str,
 ) -> Result<ReleaseAsset> {
     let asset_name = format!("zed-linux-{arch}.tar.gz");
@@ -711,7 +711,7 @@ impl AutoUpdater {
         // This fork ships app builds from its own GitHub Releases. Remote server
         // binaries keep coming from cloud.zed.dev, so only the app asset is redirected.
         if release_channel == ReleaseChannel::Nightly && asset == "zed" {
-            let release = http_client::github::latest_github_release(
+            let release = github_releases::latest_github_release(
                 RELEASES_REPO,
                 true,
                 true,
@@ -1923,13 +1923,13 @@ mod tests {
         );
     }
 
-    fn fake_github_release(tag: &str, asset_names: &[&str]) -> http_client::github::GithubRelease {
-        http_client::github::GithubRelease {
+    fn fake_github_release(tag: &str, asset_names: &[&str]) -> github_releases::GithubRelease {
+        github_releases::GithubRelease {
             tag_name: tag.to_string(),
             pre_release: true,
             assets: asset_names
                 .iter()
-                .map(|name| http_client::github::GithubReleaseAsset {
+                .map(|name| github_releases::GithubReleaseAsset {
                     name: name.to_string(),
                     browser_download_url: format!("https://example.test/{name}"),
                     digest: None,

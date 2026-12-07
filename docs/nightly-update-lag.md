@@ -60,6 +60,12 @@ drifted far enough that it could no longer complete unattended.
   - `script/bundle-linux` takes upstream and re-applies the `zed-nightly` build
     flag and binary paths, keeping upstream's `remote-server` rename.
   - `.rules` is deleted in favour of upstream's `AGENTS.md`.
+- Fixed the first build failure after the merge: upstream moved
+  `http_client::github` into the new `github_releases` crate, but the fork's
+  `auto_update.rs` still referenced the old path (a semantic conflict the text
+  merge could not see). `crates/auto_update` now depends on `github_releases`
+  and uses `github_releases::{GithubRelease, GithubReleaseAsset,
+  latest_github_release}`.
 - Verified every marker the `prepare` job guards before pushing:
   `MentionUri::ContextServer`, the fork URLs in `auto_update.rs` and
   `install.sh`, the "unofficial" wording, `RELEASE_CHANNEL=nightly`,
@@ -87,6 +93,10 @@ drifted far enough that it could no longer complete unattended.
   survives a repository-wide Actions disablement.
 - **Merge small and often.** The four conflicts existed because four releases
   were merged at once. Daily syncs conflict less and are easier to resolve.
+- **A clean text merge is not a compiling merge.** The first `v1.31.0` build
+  failed on `http_client::github`, a module upstream had moved to
+  `github_releases`. Compile the merge (at least the crates the fork touches)
+  before declaring the sync done.
 - **Check the freshness, not just the workflow state.** This failure left every
   workflow green and `active`; only the release date exposed it.
 
