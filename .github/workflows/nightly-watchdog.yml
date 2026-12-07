@@ -1,0 +1,96 @@
+name: Nightly freshness watchdog
+
+# GitHub can pause scheduled workflows (public forks are the documented case),
+# and a paused schedule leaves no failed run behind to notice. This watchdog is
+# a second, independent schedule: if the newest release in this fork is built
+# from an older upstream stable tag than the current one, it dispatches
+# mcp-nightly itself and keeps an issue open until a newer release exists.
+#
+# It cannot help when GitHub pauses every schedule in the repository at once.
+# For that case docs/nightly-update-lag.md describes an external trigger
+# (`gh workflow run mcp-nightly`) from a cron or worker outside GitHub.
+on:
+  schedule:
+    # Every three hours, off the hour and off mcp-nightly's own 07:10 slot.
+    - cron: "20 */3 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: nightly-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+      UPSTREAM_REPO: zed-industries/zed
+      STALE_TITLE: Nightly build is behind upstream stable
+    steps:
+      - name: Compare the newest nightly with the latest stable release
+        id: compare
+        run: |
+          set -euo pipefail
+          stable="$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)"
+          # Newest release in this fork, prerelease or not.
+          latest="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 \
+            --json tagName --jq '.[0].tagName // ""')"
+          # Nightly tags are vX.Y.Z+nightly.<sha>; the base is the upstream
+          # version main was merged from when that release was built.
+          base="${latest%%+nightly*}"
+          echo "stable=$stable"
+          echo "latest=$latest"
+          echo "base=$base"
+          echo "stable=$stable" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+          stale=false
+          if [ -z "$base" ]; then
+            stale=true
+          else
+            # -V sorts v1.9.0 before v1.10.0; the newest of the two tells us
+            # whether the nightly's base is older than the stable tag.
+            newest="$(printf '%s\n%s\n' "$stable" "$base" | sort -V | tail -n 1)"
+            if [ "$newest" != "$base" ]; then
+              stale=true
+            fi
+          fi
+          echo "stale=$stale" >> "$GITHUB_OUTPUT"
+          echo "stale=$stale"
+
+      - name: Dispatch mcp-nightly when stale
+        if: steps.compare.outputs.stale == 'true'
+        run: |
+          set -euo pipefail
+          running="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-nightly.yml/runs?per_page=20" \
+            --jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress")] | length')"
+          if [ "$running" -gt 0 ]; then
+            echo "mcp-nightly is already queued or running; not dispatching another."
+            exit 0
+          fi
+          gh workflow run mcp-nightly --repo "$GITHUB_REPOSITORY"
+          echo "Dispatched mcp-nightly for ${{ steps.compare.outputs.stable }}."
+
+      - name: Track the staleness in an issue
+        run: |
+          set -euo pipefail
+          number="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "$STALE_TITLE in:title" --json number --jq '.[0].number // empty')"
+          if [ "${{ steps.compare.outputs.stale }}" = "true" ]; then
+            if [ -z "$number" ]; then
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$STALE_TITLE" \
+                --body "The newest release in this fork is \`${{ steps.compare.outputs.latest }}\`, which is not based on the latest upstream stable tag \`${{ steps.compare.outputs.stable }}\`. The nightly watchdog dispatches \`mcp-nightly\` every three hours until a newer release exists. This issue closes itself once the build publishes."
+            else
+              echo "Staleness already tracked in #$number."
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+              --comment "The fork now has a release based on ${{ steps.compare.outputs.stable }} (${{ steps.compare.outputs.latest }})."
+          fi
