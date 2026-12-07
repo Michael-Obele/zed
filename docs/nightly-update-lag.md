@@ -24,15 +24,17 @@ The fork was four stable releases behind. Upstream shipped `v1.28.1`
    `mcp-nightly` run was at 15:06 that day, and the last scheduled run of any
    workflow in the fork was at 22:22. Nothing ran `mcp-nightly` after that, so
    `v1.28.1` was never picked up.
-4. **No workflow in the fork has been triggered since 2026-11-11.** The API
-   reports `mcp-nightly` and `Sync upstream` as `active`, not
-   `disabled_inactivity`, `disabled_fork` or `disabled_manually`, and there is
-   no queued or in-progress run. GitHub does not expose a reason through the
-   API for a schedule that simply stops. The documented mechanism that fits is
-   GitHub pausing scheduled workflows (public forks are the documented case),
-   although the documented 60-day inactivity window does not match a 26-day
-   gap, so an account- or repository-level Actions interruption on 2026-11-11
-   cannot be ruled out.
+4. **GitHub disabled Actions for this fork.** No workflow in the fork has run
+   since 2026-11-11, and every attempt to start one on 2026-12-07 fails with
+   `HTTP 422: Actions has been disabled for this repository`, including
+   `workflow_dispatch` of `mcp-nightly`, `Sync upstream` and the new watchdog,
+   and the push of the `v1.31.0` merge. The REST API still reports
+   `{"enabled":true,"allowed_actions":"all"}` and every workflow as `active`,
+   and re-applying that setting changes nothing. This is a separate
+   GitHub-controlled flag on forked repositories, used to stop inherited
+   schedules from burning compute; it is not exposed or clearable through the
+   API. The only known recovery is the Actions tab in the web UI ("I understand
+   my workflows, go ahead and enable them") or Settings → Actions → General.
 5. **Even if the schedule had fired, the automatic sync would have failed on
    its own.** A test merge of `v1.31.0` into `main` (`65e323aa`) conflicted on
    four files:
@@ -45,8 +47,8 @@ The fork was four stable releases behind. Upstream shipped `v1.28.1`
    `mcp-nightly`'s `sync` job auto-resolves only `RELEASE_CHANNEL`, so it
    would have aborted before pushing or building.
 
-Two failures compounded each other: the schedule stopped, and the merge path
-had drifted far enough that it could no longer complete unattended.
+Two failures compounded each other: Actions stopped, and the merge path had
+drifted far enough that it could no longer complete unattended.
 
 ## What was changed to fix it
 
@@ -66,25 +68,31 @@ had drifted far enough that it could no longer complete unattended.
 
 ## How it is prevented from silently lagging again
 
+- **Re-enable the fork's Actions.** The fork-level switch is off, and no API
+  call can clear it. Open <https://github.com/Michael-Obele/zed/actions> and
+  click "I understand my workflows, go ahead and enable them", or set
+  Settings → Actions → General to "Allow all actions and reusable workflows".
 - **`.github/workflows/nightly-watchdog.yml`** runs every three hours. It
   compares the base version of the newest fork release with
   `zed-industries/zed`'s latest stable tag. When the nightly is behind, it
   dispatches `mcp-nightly` (unless a run is already queued or running) and
   keeps an issue titled "Nightly build is behind upstream stable" open until a
   release based on the new tag exists. It closes the issue itself after that.
+  It only helps while GitHub allows workflows to run at all.
+- **Watch from outside GitHub too.** The fork-level switch and paused
+  schedules both stop every in-repo watchdog at once. From a cron, a laptop or
+  a Cloudflare Worker, run `gh workflow run mcp-nightly --repo
+  Michael-Obele/zed` whenever the newest release is older than the latest
+  upstream stable tag, and alert if it fails. That is the only check that
+  survives a repository-wide Actions disablement.
 - **Merge small and often.** The four conflicts existed because four releases
   were merged at once. Daily syncs conflict less and are easier to resolve.
-- **External trigger for the worst case.** A GitHub schedule that is paused
-  cannot dispatch itself, and the watchdog rides the same schedule. From a
-  machine or worker outside GitHub, run this whenever the nightly is stale:
-  `gh workflow run mcp-nightly --repo Michael-Obele/zed` (a `workflow_dispatch`
-  run publishes both architectures). Keep it in the user's own cron or a
-  Cloudflare Worker if GitHub's schedule ever stops again.
-- **Check the freshness, not just the workflow state.** The failure mode here
-  left every workflow green and `active`. Only the release date exposed it.
+- **Check the freshness, not just the workflow state.** This failure left every
+  workflow green and `active`; only the release date exposed it.
 
-## Recovery run
+## Recovery
 
-The merge was pushed to `main` and `mcp-nightly` was dispatched with
-`skip-sync` so it builds `v1.31.0` for `x86_64` and `aarch64` and publishes a
-new prerelease.
+The merge is on `main` as `aca9a06e72`. The build dispatch is blocked until
+Actions is re-enabled for the fork; after that, run `mcp-nightly` with
+`skip-sync` (the sync target is already merged) to build `v1.31.0` for
+`x86_64` and `aarch64` and publish a new prerelease.
