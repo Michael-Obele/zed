@@ -100,6 +100,19 @@ drifted far enough that it could no longer complete unattended.
 - **Check the freshness, not just the workflow state.** This failure left every
   workflow green and `active`; only the release date exposed it.
 
+## Pipeline cleanup
+
+- `mcp-nightly` no longer runs on `push` to `main`. A push run built only
+  `x86_64`, published nothing, and held the `mcp-nightly` concurrency slot in
+  front of the run that does publish. Nightlies are now produced only by the
+  schedule, the watchdog dispatch, or a manual dispatch.
+- The 18 upstream-only workflows whose jobs are all guarded by
+  `github.repository_owner == 'zed-industries'` (release, release_nightly,
+  after_release, bump_*, deploy_*, extension_*, publish_extension_cli,
+  nix_build, run_tests, danger, compliance_check) are disabled on the fork
+  through the Actions API. They were no-ops here and will be re-disabled rather
+  than deleted, so upstream syncs do not hit modify/delete conflicts.
+
 ## Recovery
 
 The merge is on `main` as `aca9a06e72`. The build dispatch is blocked until

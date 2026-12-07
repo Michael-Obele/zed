@@ -29,14 +29,6 @@ on:
         description: "Override the upstream sync target (tag or branch). Empty = latest stable release"
         type: string
         default: ""
-  push:
-    branches: [main]
-    # A push only produces artifacts, and these paths cannot change the binary —
-    # rebuilding two Zed binaries for a docs or workflow edit is pure waste.
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - ".github/workflows/mcp-nightly.yml"
 
 permissions:
   contents: write
@@ -57,8 +49,7 @@ env:
 
 jobs:
   sync:
-    # Never on push: CI's own push to main must not re-trigger the pipeline.
-    if: github.event_name != 'push' && inputs.skip-sync != true
+    if: inputs.skip-sync != true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -184,14 +175,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "date=$date" >> "$GITHUB_OUTPUT"
-          # A push run publishes nothing (the release job is gated to non-push), so
-          # building the second architecture would be pure waste. Only a run that can
-          # create a release builds both.
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo 'matrix={"include":[{"runner":"ubuntu-24.04","arch":"x86_64"}]}' >> "$GITHUB_OUTPUT"
-          else
-            echo 'matrix={"include":[{"runner":"ubuntu-24.04","arch":"x86_64"},{"runner":"ubuntu-24.04-arm","arch":"aarch64"}]}' >> "$GITHUB_OUTPUT"
-          fi
+          echo 'matrix={"include":[{"runner":"ubuntu-24.04","arch":"x86_64"},{"runner":"ubuntu-24.04-arm","arch":"aarch64"}]}' >> "$GITHUB_OUTPUT"
           # The nightly update check compares the tag's last build-metadata segment with
           # the commit baked into the binary, so the tag carries the full sha, not a short
           # one — a short sha would never match and every launch would re-download.
@@ -206,14 +190,12 @@ jobs:
 
   build:
     needs: [prepare]
-    # `always()` is required, not decoration: when `sync` is skipped (a push run) GitHub
+    # `always()` is required, not decoration: when `sync` is skipped (skip-sync) GitHub
     # skips every job beneath it unless the job forces evaluation itself. Without it
     # `build` silently skipped even though `prepare` reported should_build=true.
     if: always() && needs.prepare.outputs.should_build == 'true'
     strategy:
       fail-fast: false
-      # Both architectures when the run can publish, one on a push. Decided by
-      # `prepare` so the choice lives in a single place.
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
@@ -328,13 +310,12 @@ jobs:
 
   release:
     needs: [prepare, build]
-    # Schedule and manual runs publish; a push only produces artifacts.
-    # `always()` is required here, not decoration: when `sync` is skipped (a push, or a
+    # `always()` is required here, not decoration: when `sync` is skipped (a
     # dispatch that passed skip-sync) GitHub skips every job beneath it unless the job
     # forces evaluation itself. That silently threw away a finished build: run
     # 37903524845 built both architectures and then published nothing. The result checks
     # keep a failed build from trying to publish tarballs that do not exist.
-    if: always() && github.event_name != 'push' && needs.prepare.result == 'success' && needs.build.result == 'success'
+    if: always() && needs.prepare.result == 'success' && needs.build.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -396,7 +377,7 @@ jobs:
 
   retention:
     needs: [release]
-    # Same `always()` requirement as `release`: `sync` above is skipped on a push, and a
+    # Same `always()` requirement as `release`: `sync` may be skipped, and a
     # skipped ancestor silently skips every descendant whose condition does not force
     # evaluation itself.
     if: always() && needs.release.result == 'success'
@@ -425,7 +406,7 @@ jobs:
     # failure does not leave an open issue behind once it is fixed. `always()` is
     # required — without it this job skips whenever an ancestor was skipped.
     # Deliberately narrow: only a full release plus retention proves the pipeline.
-    if: always() && github.event_name != 'push' && needs.release.result == 'success' && needs.retention.result == 'success'
+    if: always() && needs.release.result == 'success' && needs.retention.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
