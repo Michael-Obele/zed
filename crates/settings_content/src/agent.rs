@@ -400,6 +400,12 @@ pub struct AgentSettingsContent {
     ///
     /// Default: true
     pub auto_generate_thread_titles: Option<bool>,
+    /// Whether typing `#` in the agent message editor opens the MCP server
+    /// picker. This is a faster path to the MCP Server entry in the full `@`
+    /// context picker. Disable it if `#` conflicts with another workflow.
+    ///
+    /// Default: true
+    pub fast_mcp_mention: Option<bool>,
     /// Per-tool permission rules for granular control over which tool actions
     /// require confirmation.
     ///

@@ -8,6 +8,7 @@ use crate::DEFAULT_THREAD_TITLE;
 use crate::thread_metadata_store::{ThreadMetadata, ThreadMetadataStore};
 use acp_thread::MentionUri;
 use agent_client_protocol::v2::schema as acp;
+use agent_settings::AgentSettings;
 use anyhow::Result;
 use context_server::ContextServerId;
 use editor::{CompletionProvider, Editor, code_context_menus::COMPLETION_MENU_MAX_WIDTH};
@@ -1530,7 +1531,12 @@ impl<T: PromptCompletionProviderDelegate> CompletionProvider for PromptCompletio
             let offset_to_line = buffer.point_to_offset(line_start);
             let mut lines = buffer.text_for_range(line_start..position).lines();
             let line = lines.next()?;
-            PromptCompletion::try_parse(line, offset_to_line, &self.source.supported_modes(cx))
+            PromptCompletion::try_parse(
+                line,
+                offset_to_line,
+                &self.source.supported_modes(cx),
+                AgentSettings::get_global(cx).fast_mcp_mention,
+            )
         });
         let Some(state) = state else {
             return Task::ready(Ok(Vec::new()));
@@ -2020,24 +2026,28 @@ impl<T: PromptCompletionProviderDelegate> CompletionProvider for PromptCompletio
         let offset_to_line = buffer.point_to_offset(line_start);
         let mut lines = buffer.text_for_range(line_start..position).lines();
         if let Some(line) = lines.next() {
-            PromptCompletion::try_parse(line, offset_to_line, &self.source.supported_modes(cx))
-                .filter(|completion| {
-                    // Right now we don't support completing arguments of slash commands
-                    let is_slash_command_with_argument = matches!(
-                        completion,
-                        PromptCompletion::SlashCommand(SlashCommandCompletion {
-                            argument: Some(_),
-                            ..
-                        })
-                    );
-                    !is_slash_command_with_argument
-                })
-                .map(|completion| {
-                    completion.source_range().start <= offset_to_line + position.column as usize
-                        && completion.source_range().end
-                            >= offset_to_line + position.column as usize
-                })
-                .unwrap_or(false)
+            PromptCompletion::try_parse(
+                line,
+                offset_to_line,
+                &self.source.supported_modes(cx),
+                AgentSettings::get_global(cx).fast_mcp_mention,
+            )
+            .filter(|completion| {
+                // Right now we don't support completing arguments of slash commands
+                let is_slash_command_with_argument = matches!(
+                    completion,
+                    PromptCompletion::SlashCommand(SlashCommandCompletion {
+                        argument: Some(_),
+                        ..
+                    })
+                );
+                !is_slash_command_with_argument
+            })
+            .map(|completion| {
+                completion.source_range().start <= offset_to_line + position.column as usize
+                    && completion.source_range().end >= offset_to_line + position.column as usize
+            })
+            .unwrap_or(false)
         } else {
             false
         }
@@ -2113,13 +2123,32 @@ impl PromptCompletion {
         line: &str,
         offset_to_line: usize,
         supported_modes: &[PromptContextType],
+        fast_mcp_mention: bool,
     ) -> Option<Self> {
-        if line.contains('@') {
+        // Whichever trigger is closest to the cursor wins, so typing `#` after an
+        // existing `@file` mention still opens the MCP picker.
+        let at_start = MentionCompletion::find_mention_start(line, '@');
+        let hash_start = if fast_mcp_mention {
+            MentionCompletion::find_mention_start(line, '#')
+        } else {
+            None
+        };
+        let use_fast_mcp_mention = match (at_start, hash_start) {
+            (Some(at_start), Some(hash_start)) => hash_start > at_start,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+
+        if use_fast_mcp_mention {
             if let Some(mention) =
-                MentionCompletion::try_parse(line, offset_to_line, supported_modes)
+                MentionCompletion::try_parse_fast_mcp_mention(line, offset_to_line, supported_modes)
             {
                 return Some(Self::Mention(mention));
             }
+        } else if let Some(mention) =
+            MentionCompletion::try_parse(line, offset_to_line, supported_modes)
+        {
+            return Some(Self::Mention(mention));
         }
         SlashCommandCompletion::try_parse(line, offset_to_line).map(Self::SlashCommand)
     }
@@ -2192,20 +2221,29 @@ struct MentionCompletion {
 }
 
 impl MentionCompletion {
-    fn try_parse(
-        line: &str,
-        offset_to_line: usize,
-        supported_modes: &[PromptContextType],
-    ) -> Option<Self> {
-        // Find the rightmost '@' that has a boundary before it and no whitespace immediately after.
-        // A boundary is the start of the line, whitespace, or an opening bracket.
-        let mut last_mention_start = None;
-        for (idx, _) in line.rmatch_indices('@') {
-            // No whitespace immediately after '@'.
-            if line[idx + 1..]
+    /// Finds the rightmost `trigger` that has a boundary before it and no
+    /// whitespace immediately after. A boundary is the start of the line,
+    /// whitespace, or an opening bracket.
+    fn find_mention_start(line: &str, trigger: char) -> Option<usize> {
+        for (idx, _) in line.rmatch_indices(trigger) {
+            // No whitespace immediately after the trigger.
+            if line[idx + trigger.len_utf8()..]
                 .chars()
                 .next()
                 .is_some_and(|c| c.is_whitespace())
+            {
+                continue;
+            }
+
+            // `#` introduces an MCP server name, so reject anything that cannot
+            // begin one. This keeps Markdown headings (`##`), Rust attributes
+            // (`#[`), shebangs (`#!`) and similar constructs from opening the
+            // picker.
+            if trigger == '#'
+                && line[idx + 1..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '.'))
             {
                 continue;
             }
@@ -2219,12 +2257,52 @@ impl MentionCompletion {
                 continue;
             }
 
-            last_mention_start = Some(idx);
-            break;
+            return Some(idx);
         }
 
-        let last_mention_start = last_mention_start?;
+        None
+    }
 
+    fn try_parse(
+        line: &str,
+        offset_to_line: usize,
+        supported_modes: &[PromptContextType],
+    ) -> Option<Self> {
+        let last_mention_start = Self::find_mention_start(line, '@')?;
+        Self::parse_at(line, offset_to_line, last_mention_start, supported_modes)
+    }
+
+    /// `#` is a shortcut for the MCP server mode of the `@` picker. Everything
+    /// after it is the server query, not a mode keyword.
+    fn try_parse_fast_mcp_mention(
+        line: &str,
+        offset_to_line: usize,
+        supported_modes: &[PromptContextType],
+    ) -> Option<Self> {
+        if !supported_modes.contains(&PromptContextType::ContextServer) {
+            return None;
+        }
+
+        let mention_start = Self::find_mention_start(line, '#')?;
+        let argument = line[mention_start + 1..]
+            .split_whitespace()
+            .next()
+            .map(str::to_string);
+        let end = mention_start + 1 + argument.as_ref().map_or(0, String::len);
+
+        Some(Self {
+            source_range: mention_start + offset_to_line..end + offset_to_line,
+            mode: Some(PromptContextType::ContextServer),
+            argument,
+        })
+    }
+
+    fn parse_at(
+        line: &str,
+        offset_to_line: usize,
+        last_mention_start: usize,
+        supported_modes: &[PromptContextType],
+    ) -> Option<Self> {
         let rest_of_line = &line[last_mention_start + 1..];
 
         let mut mode = None;
@@ -2968,7 +3046,7 @@ mod tests {
         let supported_modes = vec![PromptContextType::File, PromptContextType::Symbol];
 
         assert_eq!(
-            PromptCompletion::try_parse("/", 0, &supported_modes),
+            PromptCompletion::try_parse("/", 0, &supported_modes, true),
             Some(PromptCompletion::SlashCommand(SlashCommandCompletion {
                 source_range: 0..1,
                 command: None,
@@ -2977,7 +3055,7 @@ mod tests {
         );
 
         assert_eq!(
-            PromptCompletion::try_parse("@", 0, &supported_modes),
+            PromptCompletion::try_parse("@", 0, &supported_modes, true),
             Some(PromptCompletion::Mention(MentionCompletion {
                 source_range: 0..1,
                 mode: None,
@@ -2986,11 +3064,108 @@ mod tests {
         );
 
         assert_eq!(
-            PromptCompletion::try_parse("/test @file", 0, &supported_modes),
+            PromptCompletion::try_parse("/test @file", 0, &supported_modes, true),
             Some(PromptCompletion::Mention(MentionCompletion {
                 source_range: 6..11,
                 mode: Some(PromptContextType::File),
                 argument: None,
+            }))
+        );
+    }
+
+    #[test]
+    fn test_fast_mcp_mention_parse() {
+        let supported_modes = vec![PromptContextType::File, PromptContextType::ContextServer];
+
+        assert_eq!(
+            PromptCompletion::try_parse("#", 0, &supported_modes, true),
+            Some(PromptCompletion::Mention(MentionCompletion {
+                source_range: 0..1,
+                mode: Some(PromptContextType::ContextServer),
+                argument: None,
+            }))
+        );
+
+        assert_eq!(
+            PromptCompletion::try_parse("#git", 0, &supported_modes, true),
+            Some(PromptCompletion::Mention(MentionCompletion {
+                source_range: 0..4,
+                mode: Some(PromptContextType::ContextServer),
+                argument: Some("git".to_string()),
+            }))
+        );
+
+        assert_eq!(
+            PromptCompletion::try_parse("Lorem #git", 0, &supported_modes, true),
+            Some(PromptCompletion::Mention(MentionCompletion {
+                source_range: 6..10,
+                mode: Some(PromptContextType::ContextServer),
+                argument: Some("git".to_string()),
+            }))
+        );
+
+        // Only the first token is the server query; typing a space moves the
+        // cursor out of the source range and closes the menu.
+        assert_eq!(
+            PromptCompletion::try_parse("#git server", 0, &supported_modes, true),
+            Some(PromptCompletion::Mention(MentionCompletion {
+                source_range: 0..4,
+                mode: Some(PromptContextType::ContextServer),
+                argument: Some("git".to_string()),
+            }))
+        );
+
+        // The trigger closest to the cursor wins, so `#` still opens after an
+        // existing `@` mention on the same line.
+        assert_eq!(
+            PromptCompletion::try_parse("@file main.rs #git", 0, &supported_modes, true),
+            Some(PromptCompletion::Mention(MentionCompletion {
+                source_range: 14..18,
+                mode: Some(PromptContextType::ContextServer),
+                argument: Some("git".to_string()),
+            }))
+        );
+
+        assert_eq!(
+            PromptCompletion::try_parse("#git", 0, &supported_modes, false),
+            None,
+            "`#` must not parse when the setting is off"
+        );
+
+        assert_eq!(
+            PromptCompletion::try_parse("#git", 0, &[PromptContextType::File], true),
+            None,
+            "`#` must not parse when the prompt source does not support MCP servers"
+        );
+
+        for ignored in [
+            "# Heading",
+            "## Heading",
+            "C#",
+            "#[derive(Debug)]",
+            "#!/usr/bin/env bash",
+            "https://example.com/#frag",
+            "# ",
+        ] {
+            assert_eq!(
+                PromptCompletion::try_parse(ignored, 0, &supported_modes, true),
+                None,
+                "`{ignored}` must not open the MCP picker"
+            );
+        }
+
+        // A `#` inside an `@fetch` URL is a fragment, not a trigger.
+        assert_eq!(
+            PromptCompletion::try_parse(
+                "@fetch https://example.com/#frag",
+                0,
+                &[PromptContextType::Fetch, PromptContextType::ContextServer],
+                true
+            ),
+            Some(PromptCompletion::Mention(MentionCompletion {
+                source_range: 0..32,
+                mode: Some(PromptContextType::Fetch),
+                argument: Some("https://example.com/#frag".to_string()),
             }))
         );
     }

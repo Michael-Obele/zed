@@ -60,6 +60,9 @@ crates/docs_preprocessor/actions.json
 # NixOS integration test state
 .nixos-test-history
 
+# Local planning notes
+/docs/plans/
+
 .local*
 .cache
 script/sync-upstream

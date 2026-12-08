@@ -11,10 +11,10 @@ name: mcp-nightly
 # carries fork commits is never an ancestor of the tag; the merge is attempted
 # regardless, and only the expected `RELEASE_CHANNEL` conflict is auto-resolved.
 #
-# origin/feat/mcp-mention is deliberately NOT merged. The fork's @mcp feature lives
-# on `main` as its own commits, while that branch sits on top of upstream's *dev*
-# branch: merging it would pull unreleased upstream code into a build that is meant
-# to track the stable tag, and it conflicts with `main` on every sync.
+# Fork feature branches are deliberately NOT merged. The fork's `#`/`@mcp` feature
+# lives on `main` as its own commits, while feature branches sit on top of upstream's
+# *dev* branch: merging one would pull unreleased upstream code into a build that is
+# meant to track the stable tag, and it conflicts with `main` on every sync.
 on:
   schedule:
     # Daily, off the hour to avoid GitHub's cron congestion.
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       skip-sync:
-        description: "Rebuild the current main without merging upstream or the feature branch"
+        description: "Rebuild the current main without merging upstream"
         type: boolean
         default: false
       sync-ref:

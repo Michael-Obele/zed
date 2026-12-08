@@ -9675,6 +9675,25 @@ fn ai_page(cx: &App) -> SettingsPage {
                 metadata: None,
                 files: USER,
             }),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Fast MCP Mentions",
+                description: "Whether typing `#` in the agent message editor opens the MCP server picker. When disabled, use the full `@` context picker to mention an MCP server.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("agent.fast_mcp_mention"),
+                    pick: |settings_content| {
+                        settings_content.agent.as_ref()?.fast_mcp_mention.as_ref()
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .agent
+                            .get_or_insert_default()
+                            .fast_mcp_mention = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
         ]);
 
         items.extend([

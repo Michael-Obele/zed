@@ -1,9 +1,12 @@
+> [!IMPORTANT]
+> Remove this line to confirm you've reviewed this PR before submitting.
+
 > [!WARNING]
 > **This is an unofficial test build of Zed — not affiliated with, endorsed by, or connected
 > to Zed Industries, Inc.** "Zed" and the Zed logo are trademarks of Zed Industries, Inc.
-> It is a personal fork that adds `@mcp` context-server mentions to the Agent Panel
-> ([PR #62906](https://github.com/zed-industries/zed/pull/62906)); the modification is also
-> shown in the app's About window. Licensed GPL-3.0.
+> It is a personal fork that adds fast `#` MCP-server mentions and `@mcp` context-server
+> mentions ([PR #62906](https://github.com/zed-industries/zed/pull/62906)) to the Agent
+> Panel; the modification is also shown in the app's About window. Licensed GPL-3.0.
 
 [![mcp-nightly](https://github.com/Michael-Obele/zed/actions/workflows/mcp-nightly.yml/badge.svg)](https://github.com/Michael-Obele/zed/actions/workflows/mcp-nightly.yml)
 

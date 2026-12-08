@@ -1436,6 +1436,12 @@
     //
     // Default: true
     "auto_generate_thread_titles": true,
+    // Whether typing `#` in the agent message editor opens the MCP server
+    // picker. This is a faster path to the MCP Server entry in the full `@`
+    // context picker. Disable it if `#` conflicts with another workflow.
+    //
+    // Default: true
+    "fast_mcp_mention": true,
   },
   // Whether the screen sharing icon is shown in the os status bar.
   "show_call_status_icon": true,
