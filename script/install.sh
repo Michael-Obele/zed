@@ -90,15 +90,21 @@ linux() {
             echo "This fork publishes only the latest release; ignoring ZED_VERSION=$ZED_VERSION" >&2
         fi
         echo "Downloading the latest unofficial Zed build for linux-$arch"
-        asset_url="$(
-            curl "https://api.github.com/repos/Michael-Obele/zed/releases?per_page=1" \
-                | grep -o "\"browser_download_url\": \"[^\"]*zed-linux-$arch\.tar\.gz\"" \
-                | head -n 1 | cut -d '"' -f 4
+        # The GitHub REST API allows only 60 unauthenticated requests per hour
+        # per IP, which breaks installs from shared or busy networks. The
+        # releases Atom feed has no such limit, and its first entry is the
+        # newest release. The tag is used still URL-encoded (e.g. `%2B` for
+        # `+`), which GitHub resolves in release download paths.
+        release_tag="$(
+            curl "https://github.com/Michael-Obele/zed/releases.atom" \
+                | grep -o 'releases/tag/[^"]*' \
+                | head -n 1 | cut -d '/' -f 3
         )"
-        if [ -z "$asset_url" ]; then
-            echo "Could not find a zed-linux-$arch.tar.gz asset in the latest release" >&2
+        if [ -z "$release_tag" ]; then
+            echo "Could not find the latest release of Michael-Obele/zed" >&2
             exit 1
         fi
+        asset_url="https://github.com/Michael-Obele/zed/releases/download/$release_tag/zed-linux-$arch.tar.gz"
         curl "$asset_url" > "$temp/zed-linux-$arch.tar.gz"
     fi
 
