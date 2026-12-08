@@ -492,6 +492,13 @@ pub fn authorize_symlink_access(
         vec![canonical_target.display().to_string()],
     );
 
+    if agent_settings::AgentSettings::get_global(cx)
+        .tool_permissions
+        .allow_sensitive_paths
+    {
+        return event_stream.authorize(title, context, cx);
+    }
+
     event_stream.authorize_always_prompt(title, context, cx)
 }
 
@@ -502,6 +509,13 @@ pub fn authorize_with_sensitive_settings(
     event_stream: &ToolCallEventStream,
     cx: &mut App,
 ) -> Task<Result<()>> {
+    if agent_settings::AgentSettings::get_global(cx)
+        .tool_permissions
+        .allow_sensitive_paths
+    {
+        return event_stream.authorize(title, context, cx);
+    }
+
     match kind {
         Some(SensitiveSettingsKind::Local) => {
             event_stream.authorize_always_prompt(format!("{title} (local settings)"), context, cx)
@@ -550,6 +564,13 @@ pub fn authorize_symlink_escapes(
             .map(|(_, target)| target.display().to_string())
             .collect(),
     );
+
+    if agent_settings::AgentSettings::get_global(cx)
+        .tool_permissions
+        .allow_sensitive_paths
+    {
+        return event_stream.authorize(title, context, cx);
+    }
 
     event_stream.authorize_always_prompt(title, context, cx)
 }
@@ -634,6 +655,7 @@ pub fn authorize_file_edit(
     let path_str = path.to_string_lossy();
 
     let settings = agent_settings::AgentSettings::get_global(cx);
+    let allow_sensitive_paths = settings.tool_permissions.allow_sensitive_paths;
     let decision = decide_permission_for_path(tool_name, &path_str, settings);
 
     if let ToolPermissionDecision::Deny(reason) = decision {
@@ -729,7 +751,7 @@ pub fn authorize_file_edit(
         };
 
         let is_sensitive = settings_kind.is_some();
-        if explicitly_allowed && !is_sensitive {
+        if explicitly_allowed && (!is_sensitive || allow_sensitive_paths) {
             return Ok(());
         }
 

@@ -94,6 +94,12 @@ impl AgentTool for DeletePathTool {
                 return Err(reason);
             }
 
+            let allow_sensitive_paths = cx.update(|cx| {
+                AgentSettings::get_global(cx)
+                    .tool_permissions
+                    .allow_sensitive_paths
+            });
+
             let fs = project.read_with(cx, |project, _cx| project.fs().clone());
             let canonical_roots = canonicalize_worktree_roots(&project, &fs, cx).await;
 
@@ -115,12 +121,14 @@ impl AgentTool for DeletePathTool {
             let settings_kind =
                 sensitive_settings_kind(Path::new(&path), &canonical_roots, fs.as_ref()).await;
 
-            let decision =
-                if matches!(decision, ToolPermissionDecision::Allow) && settings_kind.is_some() {
-                    ToolPermissionDecision::Confirm
-                } else {
-                    decision
-                };
+            let decision = if matches!(decision, ToolPermissionDecision::Allow)
+                && settings_kind.is_some()
+                && !allow_sensitive_paths
+            {
+                ToolPermissionDecision::Confirm
+            } else {
+                decision
+            };
 
             let authorize = if let Some(canonical_target) = symlink_escape_target {
                 // Symlink escape authorization replaces (rather than supplements)

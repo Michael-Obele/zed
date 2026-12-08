@@ -1073,6 +1073,12 @@ pub struct ToolPermissionsContent {
     #[serde(alias = "default_mode")]
     pub default: Option<ToolPermissionMode>,
 
+    /// When true, an `allow` decision also applies to sensitive paths
+    /// (`.zed/`, `.agents/skills/`, global settings) and to symlink escapes,
+    /// so these paths do not force a confirmation prompt.
+    /// Default: false
+    pub allow_sensitive_paths: Option<bool>,
+
     /// Per-tool permission rules.
     /// Keys are tool names (e.g. terminal, edit_file, fetch) including MCP
     /// tools (e.g. mcp:server_name:tool_name). Any tool name is accepted;

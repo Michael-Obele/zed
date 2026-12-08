@@ -751,6 +751,7 @@ mod tests {
                 &ToolPermissions {
                     default: self.global_default,
                     tools,
+                    ..Default::default()
                 },
                 self.shell,
             )
@@ -768,6 +769,7 @@ mod tests {
             &ToolPermissions {
                 default: global_default,
                 tools: collections::HashMap::default(),
+                ..Default::default()
             },
             ShellKind::Posix,
         )
@@ -1037,6 +1039,7 @@ mod tests {
         let p = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
         assert!(matches!(
             ToolPermissionDecision::from_input(
@@ -1074,6 +1077,7 @@ mod tests {
         let p = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
         // "terminal" should not match "term" rules, so falls back to Confirm (no rules)
         assert_eq!(
@@ -1108,6 +1112,7 @@ mod tests {
         let p = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
         // Invalid patterns block the tool regardless of other settings
         assert!(matches!(
@@ -1155,6 +1160,7 @@ mod tests {
         let permissions = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
 
         assert_eq!(
@@ -1482,6 +1488,7 @@ mod tests {
         let p = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
         assert!(matches!(
             ToolPermissionDecision::from_input(
@@ -1597,6 +1604,7 @@ mod tests {
         let p = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
 
         let result = ToolPermissionDecision::from_input(
@@ -2238,6 +2246,7 @@ mod tests {
         let settings = test_agent_settings(ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools: Default::default(),
+            ..Default::default()
         });
         let decision = decide_permission_for_path(EditFileTool::NAME, "src/main.rs", &settings);
         assert_eq!(decision, ToolPermissionDecision::Confirm);
@@ -2260,6 +2269,7 @@ mod tests {
         let settings = test_agent_settings(ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         });
 
         let decision =
@@ -2329,6 +2339,7 @@ mod tests {
         let permissions = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
         let raw_decision = ToolPermissionDecision::from_input(
             tool,

@@ -480,6 +480,9 @@ impl Default for SandboxPermissions {
 pub struct ToolPermissions {
     /// Global default permission when no tool-specific rules or patterns match.
     pub default: ToolPermissionMode,
+    /// When true, an `allow` decision also applies to sensitive paths and
+    /// symlink escapes, so these do not force a confirmation prompt.
+    pub allow_sensitive_paths: bool,
     pub tools: collections::HashMap<Arc<str>, ToolRules>,
 }
 
@@ -978,6 +981,7 @@ fn compile_tool_permissions(content: Option<settings::ToolPermissionsContent>) -
 
     ToolPermissions {
         default: content.default.unwrap_or_default(),
+        allow_sensitive_paths: content.allow_sensitive_paths.unwrap_or(false),
         tools,
     }
 }

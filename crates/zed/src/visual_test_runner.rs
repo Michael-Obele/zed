@@ -2340,6 +2340,7 @@ fn run_tool_permissions_visual_tests(
         settings.tool_permissions = ToolPermissions {
             default: ToolPermissionMode::Confirm,
             tools,
+            ..Default::default()
         };
         AgentSettings::override_global(settings, cx);
     });

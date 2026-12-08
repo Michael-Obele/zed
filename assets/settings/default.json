@@ -1256,6 +1256,12 @@
       // "deny" - Auto-reject
       // "confirm" - Always prompt (default)
       "default": "confirm",
+      // When true, an "allow" decision also applies to sensitive paths
+      // (agent skill directories such as `~/.agents/skills`, `.zed/`, and
+      // global settings files) and to symlink escapes, so those paths do
+      // not force a confirmation prompt. "deny" and "confirm" decisions are
+      // unaffected.
+      "allow_sensitive_paths": false,
       // Per-tool permission rules. Regex patterns match against tool input text.
       // The per-tool "default" also applies to MCP tools.
       // Each tool can have its own default and regex patterns.

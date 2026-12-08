@@ -99,6 +99,12 @@ impl AgentTool for CopyPathTool {
                 return Err(reason);
             }
 
+            let allow_sensitive_paths = cx.update(|cx| {
+                AgentSettings::get_global(cx)
+                    .tool_permissions
+                    .allow_sensitive_paths
+            });
+
             let fs = project.read_with(cx, |project, _cx| project.fs().clone());
             let canonical_roots = canonicalize_worktree_roots(&project, &fs, cx).await;
 
@@ -136,7 +142,9 @@ impl AgentTool for CopyPathTool {
             .await);
 
             let needs_confirmation = matches!(decision, ToolPermissionDecision::Confirm)
-                || (matches!(decision, ToolPermissionDecision::Allow) && sensitive_kind.is_some());
+                || (matches!(decision, ToolPermissionDecision::Allow)
+                    && sensitive_kind.is_some()
+                    && !allow_sensitive_paths);
 
             let authorize = if !symlink_escapes.is_empty() {
                 // Symlink escape authorization replaces (rather than supplements)

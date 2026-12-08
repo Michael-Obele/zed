@@ -141,6 +141,12 @@ impl AgentTool for CreateDirectoryTool {
                 return Err(reason);
             }
 
+            let allow_sensitive_paths = cx.update(|cx| {
+                AgentSettings::get_global(cx)
+                    .tool_permissions
+                    .allow_sensitive_paths
+            });
+
             let destination_path: Arc<str> = input.path.as_str().into();
 
             let canonical_roots = canonicalize_worktree_roots(&project, &fs, cx).await;
@@ -154,12 +160,14 @@ impl AgentTool for CreateDirectoryTool {
                 sensitive_settings_kind(Path::new(&input.path), &canonical_roots, fs.as_ref())
                     .await;
 
-            let decision =
-                if matches!(decision, ToolPermissionDecision::Allow) && sensitive_kind.is_some() {
-                    ToolPermissionDecision::Confirm
-                } else {
-                    decision
-                };
+            let decision = if matches!(decision, ToolPermissionDecision::Allow)
+                && sensitive_kind.is_some()
+                && !allow_sensitive_paths
+            {
+                ToolPermissionDecision::Confirm
+            } else {
+                decision
+            };
 
             let authorize = if let Some(canonical_target) = symlink_escape_target {
                 // Symlink escape authorization replaces (rather than supplements)
